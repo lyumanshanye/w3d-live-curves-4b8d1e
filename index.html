@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex,nofollow,noarchive" />
+  <title>Web3D 256×H200 Live Training Telemetry</title>
+  <style>
+    :root {
+      --bg: #070b14;
+      --panel: #0f172a;
+      --panel2: #141f38;
+      --border: #1e2d4a;
+      --text: #e6eefb;
+      --muted: #8da2c0;
+      --amber: #f59e0b;
+      --blue: #3b82f6;
+      --cyan: #06b6d4;
+      --green: #10b981;
+      --purple: #a855f7;
+      --rose: #f43f5e;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      line-height: 1.45;
+    }
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: rgba(15, 23, 42, 0.92);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .dot {
+      width: 10px; height: 10px; border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 10px var(--green);
+      animation: pulse 2s infinite;
+    }
+    @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.4; } }
+    .brand h1 { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: 0.2px; }
+    .sub { font-size: 12px; color: var(--muted); }
+    .controls { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+    .btn {
+      background: var(--panel2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 5px 11px;
+      cursor: pointer;
+      font-size: 12px;
+    }
+    .btn:hover { border-color: var(--blue); }
+    main { max-width: 1480px; margin: 0 auto; padding: 18px; }
+    .kpis {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .kpi {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 13px 15px;
+    }
+    .kpi .k-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; color: var(--muted); }
+    .kpi .k-val { font-size: 24px; font-weight: 700; margin-top: 4px; font-variant-numeric: tabular-nums; }
+    .kpi .k-note { font-size: 11px; color: var(--muted); margin-top: 3px; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(440px, 1fr));
+      gap: 14px;
+    }
+    @media (max-width: 560px) { .grid { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      position: relative;
+    }
+    .card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      margin-bottom: 8px;
+      gap: 8px;
+    }
+    .card-title { font-size: 13px; font-weight: 600; }
+    .legend { display: flex; gap: 10px; flex-wrap: wrap; font-size: 11px; color: var(--muted); }
+    .leg-item { display: inline-flex; align-items: center; gap: 4px; }
+    .swatch { width: 9px; height: 9px; border-radius: 2px; display: inline-block; }
+    canvas { width: 100%; height: 245px; display: block; cursor: crosshair; }
+    .tooltip {
+      position: fixed;
+      pointer-events: none;
+      background: rgba(10, 15, 28, 0.95);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 8px 10px;
+      font-size: 11.5px;
+      color: var(--text);
+      z-index: 99;
+      display: none;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+      font-variant-numeric: tabular-nums;
+    }
+    .table-wrap {
+      margin-top: 16px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow-x: auto;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+    th, td { padding: 8px 12px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; }
+    th:first-child, td:first-child, th:nth-child(2), td:nth-child(2) { text-align: left; }
+    th { background: var(--panel2); color: var(--muted); font-weight: 600; }
+    #statusBanner { padding: 40px 20px; text-align: center; color: var(--muted); font-size: 14px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span class="dot"></span>
+      <div>
+        <h1>Qwen3.8-27B · 256×H200 Live Training Curves (W&amp;B Local Mirror)</h1>
+        <div class="sub" id="hdrSub">正在加载实时曲线数据…</div>
+      </div>
+    </div>
+    <div class="controls">
+      <label>EMA 平滑 <input type="range" id="emaSlider" min="0" max="90" value="55" style="vertical-align:middle;width:85px" /> <span id="emaLabel">0.55</span></label>
+      <span id="countdown">自动刷新: 25s</span>
+      <button class="btn" id="refreshBtn">立即刷新</button>
+    </div>
+  </header>
+
+  <div id="statusBanner">正在读取并解析实时指标…</div>
+  <main id="appMain" style="display:none">
+    <section class="kpis" id="kpiRow"></section>
+    <section class="grid" id="chartGrid"></section>
+    <section class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Rollout</th>
+            <th>阶段</th>
+            <th>累计步数</th>
+            <th>Raw Reward</th>
+            <th>Tier1 执行</th>
+            <th>Tier2 交互</th>
+            <th>Tier3 审美</th>
+            <th>Group Std</th>
+            <th>均值长度</th>
+            <th>截断率</th>
+            <th>沙盒中位耗时</th>
+            <th>Rollout 总耗时</th>
+          </tr>
+        </thead>
+        <tbody id="rolloutTbody"></tbody>
+      </table>
+    </section>
+  </main>
+  <div class="tooltip" id="tooltip"></div>
+
+  <script>
+    const RAW_DATA_URLS = [
+      "https://raw.githubusercontent.com/lyumanshanye/w3d-live-curves-4b8d1e/main/data/payload.enc.json",
+      "./data/payload.enc.json"
+    ];
+    let latestData = null;
+    let timerLeft = 25;
+
+    function b64ToBytes(b64) {
+      const bin = atob(b64);
+      const out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out;
+    }
+
+    function hexToBytes(hex) {
+      const clean = hex.trim();
+      const out = new Uint8Array(clean.length / 2);
+      for (let i = 0; i < out.length; i++) out[i] = parseInt(clean.substr(i * 2, 2), 16);
+      return out;
+    }
+
+    async function loadPayload() {
+      const m = (location.hash || "").match(/k=([0-9a-fA-F]{64})/);
+      if (!m) throw new Error("URL 缺少访问参数 (#k=...)");
+      const keyBytes = hexToBytes(m[1]);
+      let enc = null;
+      for (const u of RAW_DATA_URLS) {
+        try {
+          const r = await fetch(u + "?t=" + Date.now(), { cache: "no-store" });
+          if (r.ok) { enc = await r.json(); break; }
+        } catch (_) {}
+      }
+      if (!enc) throw new Error("无法获取最新曲线数据包");
+      const ck = await crypto.subtle.importKey("raw", keyBytes, { name: "AES-GCM" }, false, ["decrypt"]);
+      const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64ToBytes(enc.iv) }, ck, b64ToBytes(enc.ct));
+      return JSON.parse(new TextDecoder().decode(pt));
+    }
+
+    function smoothSeries(vals, weight) {
+      if (!vals.length || weight <= 0) return vals.slice();
+      const out = [];
+      let last = vals[0];
+      for (const v of vals) {
+        last = last * weight + v * (1 - weight);
+        out.push(last);
+      }
+      return out;
+    }
+
+    function drawChart(canvas, cfg) {
+      const dpr = window.devicePixelRatio || 1;
+      const rect = canvas.getBoundingClientRect();
+      const W = Math.max(300, rect.width);
+      const H = 245;
+      canvas.width = W * dpr;
+      canvas.height = H * dpr;
+      const ctx = canvas.getContext("2d");
+      ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, W, H);
+
+      const pad = { l: 48, r: 16, t: 14, b: 28 };
+      const pw = W - pad.l - pad.r;
+      const ph = H - pad.t - pad.b;
+
+      const xs = cfg.x;
+      if (!xs.length) return;
+      const xMin = Math.min(...xs), xMax = Math.max(...xs);
+      let yVals = [];
+      for (const s of cfg.series) yVals = yVals.concat(s.y.filter(v => Number.isFinite(v)));
+      if (!yVals.length) yVals = [0, 1];
+      let yMin = cfg.yMin !== undefined ? cfg.yMin : Math.min(...yVals);
+      let yMax = cfg.yMax !== undefined ? cfg.yMax : Math.max(...yVals);
+      if (yMax <= yMin) { yMax = yMin + 1; }
+      const span = yMax - yMin;
+      if (cfg.yMin === undefined) yMin -= span * 0.08;
+      if (cfg.yMax === undefined) yMax += span * 0.1;
+
+      const mapX = x => pad.l + (xMax === xMin ? pw / 2 : ((x - xMin) / (xMax - xMin)) * pw);
+      const mapY = y => pad.t + ph - ((y - yMin) / (yMax - yMin)) * ph;
+
+      ctx.strokeStyle = "#1a2742";
+      ctx.lineWidth = 1;
+      ctx.fillStyle = "#7f93b2";
+      ctx.font = "11px sans-serif";
+      ctx.textAlign = "right";
+      for (let i = 0; i <= 4; i++) {
+        const yv = yMin + ((yMax - yMin) * i) / 4;
+        const py = mapY(yv);
+        ctx.beginPath();
+        ctx.moveTo(pad.l, py);
+        ctx.lineTo(pad.l + pw, py);
+        ctx.stroke();
+        ctx.fillText(cfg.fmt ? cfg.fmt(yv) : yv.toFixed(2), pad.l - 6, py + 4);
+      }
+
+      ctx.textAlign = "center";
+      const xTicks = Math.min(6, xs.length);
+      for (let i = 0; i <= xTicks; i++) {
+        const xv = Math.round(xMin + ((xMax - xMin) * i) / Math.max(1, xTicks));
+        const px = mapX(xv);
+        ctx.fillText("Step " + xv, px, H - 8);
+      }
+
+      if (cfg.vlines) {
+        ctx.save();
+        ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = "rgba(148,163,184,0.35)";
+        for (const vl of cfg.vlines) {
+          if (vl >= xMin && vl <= xMax) {
+            const px = mapX(vl);
+            ctx.beginPath();
+            ctx.moveTo(px, pad.t);
+            ctx.lineTo(px, pad.t + ph);
+            ctx.stroke();
+          }
+        }
+        ctx.restore();
+      }
+
+      for (const s of cfg.series) {
+        ctx.save();
+        ctx.strokeStyle = s.color;
+        ctx.lineWidth = s.width || 2;
+        ctx.globalAlpha = s.alpha !== undefined ? s.alpha : 1;
+        if (s.dash) ctx.setLineDash(s.dash);
+        ctx.beginPath();
+        let started = false;
+        for (let i = 0; i < xs.length; i++) {
+          const yv = s.y[i];
+          if (!Number.isFinite(yv)) continue;
+          const px = mapX(xs[i]), py = mapY(yv);
+          if (!started) { ctx.moveTo(px, py); started = true; }
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+        if (s.dots) {
+          ctx.fillStyle = s.color;
+          for (let i = 0; i < xs.length; i++) {
+            const yv = s.y[i];
+            if (!Number.isFinite(yv)) continue;
+            ctx.beginPath();
+            ctx.arc(mapX(xs[i]), mapY(yv), 2.6, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        ctx.restore();
+      }
+
+      canvas._chartMeta = { xs, cfg, pad, pw, ph, xMin, xMax };
+    }
+
+    function bindHover(canvas) {
+      const tip = document.getElementById("tooltip");
+      canvas.onmousemove = (ev) => {
+        const m = canvas._chartMeta;
+        if (!m || !m.xs.length) return;
+        const rect = canvas.getBoundingClientRect();
+        const mx = ev.clientX - rect.left;
+        const ratio = Math.max(0, Math.min(1, (mx - m.pad.l) / m.pw));
+        const targetX = m.xMin + ratio * (m.xMax - m.xMin);
+        let bestIdx = 0, bestDist = Infinity;
+        for (let i = 0; i < m.xs.length; i++) {
+          const d = Math.abs(m.xs[i] - targetX);
+          if (d < bestDist) { bestDist = d; bestIdx = i; }
+        }
+        let html = `<div style="font-weight:700;margin-bottom:4px">Step ${m.xs[bestIdx]}</div>`;
+        for (const s of m.cfg.series) {
+          if (s.hideTip) continue;
+          const v = s.y[bestIdx];
+          if (!Number.isFinite(v)) continue;
+          const txt = m.cfg.fmt ? m.cfg.fmt(v) : v.toFixed(4);
+          html += `<div><span style="color:${s.color}">●</span> ${s.name}: <b>${txt}</b></div>`;
+        }
+        tip.innerHTML = html;
+        tip.style.display = "block";
+        tip.style.left = Math.min(window.innerWidth - 210, ev.clientX + 14) + "px";
+        tip.style.top = Math.max(12, ev.clientY - 28) + "px";
+      };
+      canvas.onmouseleave = () => { tip.style.display = "none"; };
+    }
+
+    function renderAll() {
+      if (!latestData) return;
+      const d = latestData;
+      const s = d.summary;
+      const w = parseInt(document.getElementById("emaSlider").value, 10) / 100;
+      document.getElementById("emaLabel").textContent = w.toFixed(2);
+
+      const genTxt = d.live_generation && d.live_generation.total
+        ? ` · 当前正在生成下一轮沙盒 (${d.live_generation.done}/${d.live_generation.total}, ${d.live_generation.pct}%)`
+        : " · 正在执行梯度更新 / 等待下一轮指标";
+      document.getElementById("hdrSub").textContent =
+        `作业: ${d.job_id} · 数据更新于 ${d.updated_cst}${genTxt}`;
+
+      const kpis = [
+        { l: "当前累计步数", v: `Step ${s.latest_real_step}`, c: "#3b82f6", n: `已完成 ${s.total_rollouts_completed} 轮 Rollout` },
+        { l: "最新落盘检查点", v: `Step ${s.latest_ckpt_real_step}`, c: "#10b981", n: `ckpt_n32/iter_${String(s.latest_ckpt_iter || 0).padStart(7, "0")}` },
+        { l: "最新轮 Raw Reward", v: (s.latest_raw_reward * 100).toFixed(2) + " 分", c: "#f59e0b", n: `原始 0-1 分值: ${s.latest_raw_reward.toFixed(4)}` },
+        { l: "历史最高峰值", v: (s.peak_raw_reward * 100).toFixed(2) + " 分", c: "#a855f7", n: `出现于 Step ${s.peak_real_step} (${s.peak_raw_reward.toFixed(4)})` },
+        { l: "8步连更 ESS 有效样本率", v: (s.latest_ess_ratio * 100).toFixed(2) + "%", c: "#06b6d4", n: `最新 Grad Norm: ${s.latest_grad_norm.toFixed(4)}` },
+        { l: "当前稳态净步速", v: `~${s.steady_pace_steps_per_hr} 步/h`, c: "#10b981", n: `32 节点 Ray 分布式沙盒 (10.3s 等待)` }
+      ];
+      document.getElementById("kpiRow").innerHTML = kpis.map(k => `
+        <div class="kpi">
+          <div class="k-label">${k.l}</div>
+          <div class="k-val" style="color:${k.c}">${k.v}</div>
+          <div class="k-note">${k.n}</div>
+        </div>
+      `).join("");
+
+      const rx = d.rollouts.map(r => r.real_step_end);
+      const rwRaw = d.rollouts.map(r => (r.raw_reward || 0) * 100);
+      const rwSmooth = smoothSeries(rwRaw, w);
+      const t1 = smoothSeries(d.rollouts.map(r => (r.tier1 || 0) * 100), w);
+      const t2 = smoothSeries(d.rollouts.map(r => (r.tier2 || 0) * 100), w);
+      const t3 = smoothSeries(d.rollouts.map(r => (r.tier3 || 0) * 100), w);
+      const rLen = d.rollouts.map(r => (r.response_len_mean || 0) / 1000);
+      const rTrunc = d.rollouts.map(r => (r.truncated_ratio || 0) * 100);
+      const rTime = d.rollouts.map(r => r.rollout_time_s || 0);
+      const sWait = d.rollouts.map(r => r.non_gen_median_s || 0);
+
+      const sx = d.steps.map(st => st.real_step);
+      const gNorm = d.steps.map(st => st.grad_norm);
+      const gSmooth = smoothSeries(gNorm, w);
+      const ess = d.steps.map(st => st.ess_ratio * 100);
+      const ppoKl = d.steps.map(st => st.ppo_kl * 1e5);
+
+      const phaseLines = [48, 72];
+      const charts = [
+        {
+          title: "1. Rollout 综合得分曲线 (0–100 分制，虚线为第 48 / 72 步切换点)",
+          x: rx, vlines: phaseLines, yMin: 0, fmt: v => v.toFixed(1),
+          series: [
+            { name: "原始轮均分", y: rwRaw, color: "rgba(245,158,11,0.32)", width: 1.5, hideTip: false },
+            { name: "EMA 平滑均分", y: rwSmooth, color: "#f59e0b", width: 2.6, dots: true }
+          ]
+        },
+        {
+          title: "2. Reward v3 三层子分拆解 (Tier1 渲染 / Tier2 交互 / Tier3 VLM 审美)",
+          x: rx, vlines: phaseLines, yMin: 0, fmt: v => v.toFixed(1),
+          series: [
+            { name: "Tier1 执行与渲染", y: t1, color: "#3b82f6", width: 2.2 },
+            { name: "Tier3 VLM 审美质量", y: t3, color: "#a855f7", width: 2.2 },
+            { name: "Tier2 运动与因果交互", y: t2, color: "#10b981", width: 2.2 }
+          ]
+        },
+        {
+          title: "3. 每步 Grad Norm 梯度范数 (Step 1 → 最新步)",
+          x: sx, vlines: phaseLines, yMin: 0, fmt: v => v.toFixed(3),
+          series: [
+            { name: "单步 Grad Norm", y: gNorm, color: "rgba(59,130,246,0.28)", width: 1.2 },
+            { name: "平滑 Grad Norm", y: gSmooth, color: "#3b82f6", width: 2.3 }
+          ]
+        },
+        {
+          title: "4. 单轮多步更新 ESS 有效样本率 (%) & PPO KL (×1e-5)",
+          x: sx, vlines: phaseLines, fmt: v => v.toFixed(2),
+          series: [
+            { name: "PPO KL (×1e-5)", y: ppoKl, color: "#06b6d4", width: 2.0 },
+            { name: "ESS Ratio (%)", y: ess, color: "#10b981", width: 1.8, dash: [4, 3] }
+          ]
+        },
+        {
+          title: "5. 响应长度 (K tokens) & 截断比例 (%)",
+          x: rx, vlines: phaseLines, yMin: 0, fmt: v => v.toFixed(1),
+          series: [
+            { name: "平均生成长度 (K tok)", y: rLen, color: "#06b6d4", width: 2.2, dots: true },
+            { name: "截断占比 (%)", y: rTrunc, color: "#f43f5e", width: 2.0 }
+          ]
+        },
+        {
+          title: "6. Rollout 墙钟耗时 (s) & 沙盒工具等待中位数 (s)",
+          x: rx, vlines: phaseLines, yMin: 0, fmt: v => v.toFixed(0) + "s",
+          series: [
+            { name: "Rollout 总耗时 (s)", y: rTime, color: "#a855f7", width: 2.2, dots: true },
+            { name: "沙盒工具等待中位 (s)", y: sWait, color: "#10b981", width: 2.2, dots: true }
+          ]
+        }
+      ];
+
+      const grid = document.getElementById("chartGrid");
+      if (!grid.children.length) {
+        grid.innerHTML = charts.map((c, idx) => `
+          <div class="card">
+            <div class="card-head">
+              <div class="card-title">${c.title}</div>
+              <div class="legend">${c.series.map(sr => `<span class="leg-item"><i class="swatch" style="background:${sr.color}"></i>${sr.name}</span>`).join("")}</div>
+            </div>
+            <canvas id="cv_${idx}"></canvas>
+          </div>
+        `).join("");
+        charts.forEach((_, idx) => bindHover(document.getElementById("cv_" + idx)));
+      }
+      charts.forEach((c, idx) => drawChart(document.getElementById("cv_" + idx), c));
+
+      const rows = d.rollouts.slice().reverse();
+      document.getElementById("rolloutTbody").innerHTML = rows.map(r => `
+        <tr>
+          <td>#${r.rollout_id}</td>
+          <td>${r.phase}</td>
+          <td>Step ${r.real_step_start}–${r.real_step_end}</td>
+          <td style="font-weight:700;color:#f59e0b">${((r.raw_reward || 0) * 100).toFixed(2)}</td>
+          <td>${((r.tier1 || 0) * 100).toFixed(1)}</td>
+          <td>${((r.tier2 || 0) * 100).toFixed(1)}</td>
+          <td>${((r.tier3 || 0) * 100).toFixed(1)}</td>
+          <td>${((r.group_std || 0) * 100).toFixed(1)}</td>
+          <td>${Math.round(r.response_len_mean || 0).toLocaleString()}</td>
+          <td>${((r.truncated_ratio || 0) * 100).toFixed(1)}%</td>
+          <td style="color:#10b981">${(r.non_gen_median_s || 0).toFixed(1)}s</td>
+          <td>${(r.rollout_time_s || 0).toFixed(1)}s</td>
+        </tr>
+      `).join("");
+    }
+
+    async function refreshNow() {
+      try {
+        latestData = await loadPayload();
+        document.getElementById("statusBanner").style.display = "none";
+        document.getElementById("appMain").style.display = "block";
+        renderAll();
+      } catch (e) {
+        if (!latestData) {
+          document.getElementById("statusBanner").textContent = "加载失败: " + e.message;
+        }
+      }
+      timerLeft = 25;
+    }
+
+    document.getElementById("emaSlider").oninput = renderAll;
+    document.getElementById("refreshBtn").onclick = refreshNow;
+    window.addEventListener("resize", () => { if (latestData) renderAll(); });
+    setInterval(() => {
+      timerLeft--;
+      if (timerLeft <= 0) refreshNow();
+      else document.getElementById("countdown").textContent = `自动刷新: ${timerLeft}s`;
+    }, 1000);
+    refreshNow();
+  </script>
+</body>
+</html>
