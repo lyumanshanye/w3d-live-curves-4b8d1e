@@ -410,7 +410,7 @@
       const ess = d.steps.map(st => st.ess_ratio * 100);
       const ppoKl = d.steps.map(st => st.ppo_kl * 1e5);
 
-      const phaseLines = [48, 72];
+      const phaseLines = [48, 72, 304];
       const charts = [
         {
           title: "1. 综合得分与高分分位曲线 (0–100 分制：全量均分 vs Best-of-8 组最优 vs p90 / 单轮最高)",
