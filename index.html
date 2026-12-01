@@ -273,6 +273,7 @@
       const span = yMax - yMin;
       if (cfg.yMin === undefined) yMin -= span * 0.08;
       if (cfg.yMax === undefined) yMax += span * 0.1;
+      if (cfg.yMaxCap !== undefined && yMax > cfg.yMaxCap) yMax = cfg.yMaxCap;
 
       const mapX = x => pad.l + (xMax === xMin ? pw / 2 : ((x - xMin) / (xMax - xMin)) * pw);
       const mapY = y => pad.t + ph - ((y - yMin) / (yMax - yMin)) * ph;
@@ -339,7 +340,7 @@
             const yv = s.y[i];
             if (!Number.isFinite(yv)) continue;
             ctx.beginPath();
-            ctx.arc(mapX(xs[i]), mapY(yv), 2.6, 0, Math.PI * 2);
+            ctx.arc(mapX(xs[i]), mapY(yv), s.dotRadius || 2.6, 0, Math.PI * 2);
             ctx.fill();
           }
         }
@@ -423,7 +424,7 @@
           <div class="card">
             <div class="card-head">
               <div class="card-title">${c.title}</div>
-              <div class="legend">${c.series.map(sr => `<span class="leg-item"><i class="swatch" style="background:${sr.color}"></i>${sr.name}</span>`).join("")}${c.markers && c.markers.length ? `<span class="leg-item"><i class="swatch" style="background:#f43f5e"></i>Creative-30 验证集</span>` : ""}</div>
+              <div class="legend">${c.series.filter(sr => !sr.hideLegend).map(sr => `<span class="leg-item"><i class="swatch" style="background:${sr.color}"></i>${sr.name}</span>`).join("")}${c.markers && c.markers.length ? `<span class="leg-item"><i class="swatch" style="background:#f43f5e"></i>Creative-30 验证集</span>` : ""}</div>
             </div>
             <canvas id="${prefix}_${idx}"></canvas>
           </div>
@@ -476,20 +477,33 @@
       const rTime = d.rollouts.map(r => r.rollout_time_s || 0);
       const sWait = d.rollouts.map(r => r.non_gen_median_s || 0);
 
+      const isValidEval = r => !((r.raw_reward || 0) < 0.005 && (r.tier2 || 0) === 0 && (r.tier3 || 0) === 0 && r.rollout_id > 0);
       const entRaw = d.rollouts.map(r => r.empirical_entropy !== undefined ? r.empirical_entropy : (r.rollout_log_probs ? -r.rollout_log_probs : NaN));
       const entSmooth = smoothSeries(entRaw, w);
-      const zStd = d.rollouts.map(r => r.zero_std_group_pct !== undefined ? r.zero_std_group_pct : (r.all_zero_pct || 0));
-      const allFail = d.rollouts.map(r => r.all_fail_group_pct !== undefined ? r.all_fail_group_pct : (r.all_zero_pct || 0));
-      const allPass = d.rollouts.map(r => r.all_pass_group_pct !== undefined ? r.all_pass_group_pct : (r.all_one_pct || 0));
+      const zStdRaw = d.rollouts.map(r => (r.zero_std_group_pct !== undefined && isValidEval(r)) ? r.zero_std_group_pct : NaN);
+      const zStdSmooth = smoothSeries(zStdRaw, w);
+      const allFailRaw = d.rollouts.map(r => (r.all_fail_group_pct !== undefined && isValidEval(r)) ? r.all_fail_group_pct : NaN);
+      const allFailSmooth = smoothSeries(allFailRaw, w);
+      const ge70Raw = d.rollouts.map(r => (r.frac_ge_70 !== undefined && isValidEval(r)) ? r.frac_ge_70 * 100 : NaN);
+      const ge70Smooth = smoothSeries(ge70Raw, w);
+      const allPassRaw = d.rollouts.map(r => (r.all_pass_group_pct !== undefined && isValidEval(r)) ? r.all_pass_group_pct : NaN);
+      const allPassSmooth = smoothSeries(allPassRaw, w);
+
+      const driftRaw = d.rollouts.map(r => {
+        if (!isValidEval(r)) return NaN;
+        if (r.policy_drift_nll !== undefined) return r.policy_drift_nll * 100;
+        const r0 = d.rollouts.length && d.rollouts[0].rollout_log_probs !== undefined ? d.rollouts[0].rollout_log_probs : NaN;
+        return (r.rollout_log_probs !== undefined && Number.isFinite(r0)) ? Math.abs(r.rollout_log_probs - r0) * 100 : NaN;
+      });
+      const driftSmooth = smoothSeries(driftRaw, w > 0 ? Math.max(w, 0.72) : 0);
+      const rKlMeanRaw = d.rollouts.map(r => r.rollout_kl_mean !== undefined ? r.rollout_kl_mean * 1e3 : NaN);
+      const rKlMeanSmooth = smoothSeries(rKlMeanRaw, w > 0 ? Math.max(w, 0.55) : 0);
 
       const sx = d.steps.map(st => st.real_step);
       const gNorm = d.steps.map(st => st.grad_norm);
       const gSmooth = smoothSeries(gNorm, w);
       const ess = d.steps.map(st => st.ess_ratio * 100);
       const ppoKl = d.steps.map(st => st.ppo_kl * 1e5);
-      const trKl = d.steps.map(st => (st.train_rollout_kl || 0) * 1e3);
-      const trKlSmooth = smoothSeries(trKl, w);
-      const ppoKlAbs = smoothSeries(d.steps.map(st => Math.abs(st.ppo_kl || 0) * 1e4), w);
 
       const phaseLines = [48, 72, 304];
       const valPts = (d.validation && d.validation.points) ? d.validation.points : [];
@@ -570,21 +584,25 @@
           ]
         },
         {
-          title: "9. 完整 KL 曲线 (train_rollout_kl ×1e-3 从 0 缓慢爬升 & |PPO KL| ×1e-4)",
-          x: sx, vlines: phaseLines, yMin: 0, fmt: v => v.toFixed(2),
+          title: "9. KL 散度与策略偏移曲线 (相对初始 SFT 累积对数似然偏移 & 每轮 Trust-Region KL)",
+          x: rx, vlines: phaseLines, yMin: 0, fmt: v => v.toFixed(2),
           series: [
-            { name: "单步 Train-Rollout KL (×1e-3)", y: trKl, color: "rgba(59,130,246,0.28)", width: 1.1 },
-            { name: "平滑 Train-Rollout KL (×1e-3)", y: trKlSmooth, color: "#3b82f6", width: 2.3 },
-            { name: "|PPO KL| (×1e-4)", y: ppoKlAbs, color: "#10b981", width: 1.8, dash: [4, 3] }
+            { name: "单轮策略偏移原始值", y: driftRaw, color: "rgba(59,130,246,0.22)", width: 1.1, hideLegend: true, hideTip: true },
+            { name: "相对初始 SFT 策略偏移 |Δlog π| (×1e-2)", y: driftSmooth, color: "#3b82f6", width: 2.5, dots: true, dotRadius: 2.1 },
+            { name: "每轮更新步均 KL (×1e-3)", y: rKlMeanSmooth, color: "#10b981", width: 2.2, dots: true, dotRadius: 2.1 }
           ]
         },
         {
-          title: "10. 全对 / 全错 / 零梯度组占比 (All-Pass ≥70 / All-Fail <15 / Zero-Std %，保持低位)",
-          x: rx, vlines: phaseLines, yMin: 0, yMax: 25, fmt: v => v.toFixed(1) + "%",
+          title: "10. 全对 / 全错 / 零梯度组占比 (All-Fail <15% 清零 · Zero-Std 维持低位 · ≥70分高分占比)",
+          x: rx, vlines: phaseLines, yMin: 0, yMaxCap: 100, fmt: v => v.toFixed(1) + "%",
           series: [
-            { name: "零方差无效组 Zero-Std (%)", y: zStd, color: "#f43f5e", width: 2.2, dots: true },
-            { name: "8条全错组 All-Fail <15分 (%)", y: allFail, color: "#f59e0b", width: 2.0, dots: true },
-            { name: "8条全优组 All-Pass ≥70分 (%)", y: allPass, color: "#10b981", width: 2.0, dash: [4, 3] }
+            { name: "All-Fail 原始占比", y: allFailRaw, color: "rgba(245,158,11,0.25)", width: 1.15, hideLegend: true, hideTip: true },
+            { name: "≥70分原始占比", y: ge70Raw, color: "rgba(16,185,129,0.24)", width: 1.15, hideLegend: true, hideTip: true },
+            { name: "Zero-Std 原始占比", y: zStdRaw, color: "rgba(244,63,94,0.24)", width: 1.1, hideLegend: true, hideTip: true },
+            { name: "8条全错组 All-Fail <15分 (%)", y: allFailSmooth, color: "#f59e0b", width: 2.5, dots: true, dotRadius: 2.1 },
+            { name: "≥70分高分占比 (%)", y: ge70Smooth, color: "#10b981", width: 2.3, dots: true, dotRadius: 2.1 },
+            { name: "8条全优组 All-Pass ≥70分 (%)", y: allPassSmooth, color: "#06b6d4", width: 1.8, dash: [4, 3] },
+            { name: "零方差无效组 Zero-Std (%)", y: zStdSmooth, color: "#f43f5e", width: 2.2, dots: true, dotRadius: 2.0 }
           ]
         }
       ];
