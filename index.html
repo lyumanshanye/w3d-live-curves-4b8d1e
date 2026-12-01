@@ -159,7 +159,10 @@
             <th>Rollout</th>
             <th>阶段</th>
             <th>累计步数</th>
-            <th>Raw Reward</th>
+            <th>Raw 均分</th>
+            <th>Best-of-8</th>
+            <th>单轮最高</th>
+            <th>≥70分占比</th>
             <th>Tier1 执行</th>
             <th>Tier2 交互</th>
             <th>Tier3 审美</th>
@@ -390,6 +393,9 @@
       const rx = d.rollouts.map(r => r.real_step_end);
       const rwRaw = d.rollouts.map(r => (r.raw_reward || 0) * 100);
       const rwSmooth = smoothSeries(rwRaw, w);
+      const rwBest8 = smoothSeries(d.rollouts.map(r => r.best_of_8 !== undefined ? r.best_of_8 * 100 : NaN), w * 0.5);
+      const rwP90 = smoothSeries(d.rollouts.map(r => r.reward_p90 !== undefined ? r.reward_p90 * 100 : NaN), w * 0.5);
+      const rwMax = d.rollouts.map(r => r.reward_max !== undefined ? r.reward_max * 100 : NaN);
       const t1 = smoothSeries(d.rollouts.map(r => (r.tier1 || 0) * 100), w);
       const t2 = smoothSeries(d.rollouts.map(r => (r.tier2 || 0) * 100), w);
       const t3 = smoothSeries(d.rollouts.map(r => (r.tier3 || 0) * 100), w);
@@ -407,10 +413,13 @@
       const phaseLines = [48, 72];
       const charts = [
         {
-          title: "1. Rollout 综合得分曲线 (0–100 分制，虚线为第 48 / 72 步切换点)",
+          title: "1. 综合得分与高分分位曲线 (0–100 分制：全量均分 vs Best-of-8 组最优 vs p90 / 单轮最高)",
           x: rx, vlines: phaseLines, yMin: 0, fmt: v => v.toFixed(1),
           series: [
-            { name: "原始轮均分", y: rwRaw, color: "rgba(245,158,11,0.32)", width: 1.5, hideTip: false },
+            { name: "单轮最高分 (Max)", y: rwMax, color: "rgba(168,85,247,0.45)", width: 1.5, dash: [3, 3] },
+            { name: "p90 前10%高分线", y: rwP90, color: "#06b6d4", width: 2.0 },
+            { name: "Best-of-8 组最优均分", y: rwBest8, color: "#10b981", width: 2.3, dots: true },
+            { name: "原始全量均分", y: rwRaw, color: "rgba(245,158,11,0.30)", width: 1.4, hideTip: false },
             { name: "EMA 平滑均分", y: rwSmooth, color: "#f59e0b", width: 2.6, dots: true }
           ]
         },
@@ -479,6 +488,9 @@
           <td>${r.phase}</td>
           <td>Step ${r.real_step_start}–${r.real_step_end}</td>
           <td style="font-weight:700;color:#f59e0b">${((r.raw_reward || 0) * 100).toFixed(2)}</td>
+          <td style="font-weight:700;color:#10b981">${r.best_of_8 !== undefined ? (r.best_of_8 * 100).toFixed(1) : "-"}</td>
+          <td style="color:#a855f7">${r.reward_max !== undefined ? (r.reward_max * 100).toFixed(1) : "-"}</td>
+          <td style="color:#06b6d4">${r.frac_ge_70 !== undefined ? (r.frac_ge_70 * 100).toFixed(1) + "%" : "-"}</td>
           <td>${((r.tier1 || 0) * 100).toFixed(1)}</td>
           <td>${((r.tier2 || 0) * 100).toFixed(1)}</td>
           <td>${((r.tier3 || 0) * 100).toFixed(1)}</td>
