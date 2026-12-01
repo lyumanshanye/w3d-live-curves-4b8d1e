@@ -447,11 +447,15 @@
       document.getElementById("hdrSub").textContent =
         `作业: ${d.job_id} · 数据更新于 ${d.updated_cst}${genTxt}`;
 
+      const valPts = (d.validation && d.validation.points) || [];
+      const bestVal = valPts.reduce((acc, p) => (!acc || p.score > acc.score ? p : acc), null);
+      const p4Rollouts = d.rollouts.filter(r => r.real_step_end > 304);
+      const p4Peak = p4Rollouts.reduce((acc, r) => (!acc || (r.raw_reward||0) > (acc.raw_reward||0) ? r : acc), null);
       const kpis = [
         { l: "当前累计步数", v: `Step ${s.latest_real_step}`, c: "#3b82f6", n: `已完成 ${s.total_rollouts_completed} 轮 Rollout` },
         { l: "最新落盘检查点", v: `Step ${s.latest_ckpt_real_step}`, c: "#10b981", n: `ckpt_n32/iter_${String(s.latest_ckpt_iter || 0).padStart(7, "0")}` },
-        { l: "最新轮 Raw Reward", v: (s.latest_raw_reward * 100).toFixed(2) + " 分", c: "#f59e0b", n: `原始 0-1 分值: ${s.latest_raw_reward.toFixed(4)}` },
-        { l: "历史最高峰值", v: (s.peak_raw_reward * 100).toFixed(2) + " 分", c: "#a855f7", n: `出现于 Step ${s.peak_real_step} (${s.peak_raw_reward.toFixed(4)})` },
+        { l: "最新轮 Raw Reward", v: (s.latest_raw_reward * 100).toFixed(2) + " 分", c: "#f59e0b", n: `未见难集峰值: ${p4Peak ? (p4Peak.raw_reward*100).toFixed(2)+'分 (Step '+p4Peak.real_step_end+')' : '—'}` },
+        { l: "盲测最高 / 批次峰值", v: `${bestVal ? bestVal.score.toFixed(2) : (s.peak_raw_reward * 100).toFixed(2)} 分`, c: "#a855f7", n: `${bestVal ? 'Creative-30 自然盲测 (超SFT +' + (bestVal.score - (d.validation.sft_reward_100||57.01)).toFixed(2) + ')' : ''} · Batch峰 ${(s.peak_raw_reward * 100).toFixed(2)} (S${s.peak_real_step})` },
         { l: "8步连更 ESS 有效样本率", v: (s.latest_ess_ratio * 100).toFixed(2) + "%", c: "#06b6d4", n: `最新 Grad Norm: ${s.latest_grad_norm.toFixed(4)}` },
         { l: "当前稳态净步速", v: `~${s.steady_pace_steps_per_hr} 步/h`, c: "#10b981", n: `采样熵 ${(s.latest_entropy || 0).toFixed(4)} · 零方差组 ${(s.latest_zero_std_pct || 0).toFixed(1)}%` }
       ];
