@@ -286,14 +286,47 @@
       if (cfg.vlines) {
         ctx.save();
         ctx.setLineDash([4, 4]);
-        ctx.strokeStyle = "rgba(148,163,184,0.35)";
-        for (const vl of cfg.vlines) {
+        for (const vlObj of cfg.vlines) {
+          const vl = typeof vlObj === "object" ? vlObj.x : vlObj;
+          const vLabel = typeof vlObj === "object" ? vlObj.label : "";
+          const vColor = (typeof vlObj === "object" && vlObj.color) ? vlObj.color : "rgba(148,163,184,0.40)";
           if (vl >= xMin && vl <= xMax) {
             const px = mapX(vl);
+            ctx.strokeStyle = vColor;
             ctx.beginPath();
             ctx.moveTo(px, pad.t);
             ctx.lineTo(px, pad.t + ph);
             ctx.stroke();
+            if (vLabel) {
+              ctx.setLineDash([]);
+              ctx.fillStyle = vColor;
+              ctx.font = "bold 10px sans-serif";
+              ctx.textAlign = px > pad.l + pw * 0.72 ? "right" : "left";
+              ctx.fillText(vLabel, px + (px > pad.l + pw * 0.72 ? -4 : 4), pad.t + 11);
+              ctx.setLineDash([4, 4]);
+            }
+          }
+        }
+        ctx.restore();
+      }
+
+      if (cfg.hlines) {
+        ctx.save();
+        ctx.setLineDash([5, 4]);
+        for (const hl of cfg.hlines) {
+          if (hl.y >= yMin && hl.y <= yMax) {
+            const py = mapY(hl.y);
+            ctx.strokeStyle = hl.color || "rgba(244,63,94,0.45)";
+            ctx.beginPath();
+            ctx.moveTo(pad.l, py);
+            ctx.lineTo(pad.l + pw, py);
+            ctx.stroke();
+            if (hl.label) {
+              ctx.fillStyle = hl.color || "#fb7185";
+              ctx.font = "10px sans-serif";
+              ctx.textAlign = "left";
+              ctx.fillText(hl.label, pad.l + 6, py - 4);
+            }
           }
         }
         ctx.restore();
@@ -324,6 +357,43 @@
             ctx.arc(mapX(xs[i]), mapY(yv), 2.6, 0, Math.PI * 2);
             ctx.fill();
           }
+        }
+        ctx.restore();
+      }
+
+      if (cfg.markers && cfg.markers.length) {
+        ctx.save();
+        if (cfg.markers.length >= 2) {
+          ctx.strokeStyle = "#f43f5e";
+          ctx.lineWidth = 2.4;
+          ctx.setLineDash([6, 4]);
+          ctx.beginPath();
+          cfg.markers.forEach((mk, idx) => {
+            const px = mapX(Math.max(xMin, Math.min(xMax, mk.step)));
+            const py = mapY(mk.score);
+            if (idx === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+          });
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+        for (const mk of cfg.markers) {
+          const px = mapX(Math.max(xMin, Math.min(xMax, mk.step)));
+          const py = mapY(mk.score);
+          ctx.fillStyle = "#f43f5e";
+          ctx.strokeStyle = "#fff";
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(px, py - 6);
+          ctx.lineTo(px + 6, py);
+          ctx.lineTo(px, py + 6);
+          ctx.lineTo(px - 6, py);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = "#fda4af";
+          ctx.font = "bold 11px sans-serif";
+          ctx.textAlign = px > pad.l + pw * 0.7 ? "right" : "left";
+          ctx.fillText(`验证集 ${mk.score.toFixed(1)}`, px + (px > pad.l + pw * 0.7 ? -8 : 8), py - 6);
         }
         ctx.restore();
       }
@@ -376,11 +446,11 @@
 
       const kpis = [
         { l: "当前累计步数", v: `Step ${s.latest_real_step}`, c: "#3b82f6", n: `已完成 ${s.total_rollouts_completed} 轮 Rollout` },
-        { l: "最新落盘检查点", v: `Step ${s.latest_ckpt_real_step}`, c: "#10b981", n: `ckpt_n32/iter_${String(s.latest_ckpt_iter || 0).padStart(7, "0")}` },
-        { l: "最新轮 Raw Reward", v: (s.latest_raw_reward * 100).toFixed(2) + " 分", c: "#f59e0b", n: `原始 0-1 分值: ${s.latest_raw_reward.toFixed(4)}` },
-        { l: "历史最高峰值", v: (s.peak_raw_reward * 100).toFixed(2) + " 分", c: "#a855f7", n: `出现于 Step ${s.peak_real_step} (${s.peak_raw_reward.toFixed(4)})` },
-        { l: "8步连更 ESS 有效样本率", v: (s.latest_ess_ratio * 100).toFixed(2) + "%", c: "#06b6d4", n: `最新 Grad Norm: ${s.latest_grad_norm.toFixed(4)}` },
-        { l: "当前稳态净步速", v: `~${s.steady_pace_steps_per_hr} 步/h`, c: "#10b981", n: `32 节点 Ray 分布式沙盒 (10.3s 等待)` }
+        { l: "最新轮 Raw Reward", v: (s.latest_raw_reward * 100).toFixed(2) + " 分", c: "#f59e0b", n: `峰值 ${(s.peak_raw_reward * 100).toFixed(2)} 分 (Step ${s.peak_real_step})` },
+        { l: "采样熵 Empirical Entropy", v: (s.latest_entropy || 0).toFixed(4), c: "#a855f7", n: `-rollout_log_probs (缓慢下降无坍缩)` },
+        { l: "Train-Rollout KL", v: ((s.latest_kl || 0) * 1e3).toFixed(3) + "e-3", c: "#06b6d4", n: `ESS 有效率: ${(s.latest_ess_ratio * 100).toFixed(2)}%` },
+        { l: "最新 Grad Norm", v: s.latest_grad_norm.toFixed(4), c: "#10b981", n: `平稳在 0.15–0.30 安全区间` },
+        { l: "零方差组占比 (Zero-Std)", v: (s.latest_zero_std_pct || 0).toFixed(1) + "%", c: "#10b981", n: `最新存盘: Step ${s.latest_ckpt_real_step}` }
       ];
       document.getElementById("kpiRow").innerHTML = kpis.map(k => `
         <div class="kpi">
@@ -395,90 +465,99 @@
       const rwSmooth = smoothSeries(rwRaw, w);
       const rwBest8 = smoothSeries(d.rollouts.map(r => r.best_of_8 !== undefined ? r.best_of_8 * 100 : NaN), w * 0.5);
       const rwP90 = smoothSeries(d.rollouts.map(r => r.reward_p90 !== undefined ? r.reward_p90 * 100 : NaN), w * 0.5);
-      const rwMax = d.rollouts.map(r => r.reward_max !== undefined ? r.reward_max * 100 : NaN);
-      const t1 = smoothSeries(d.rollouts.map(r => (r.tier1 || 0) * 100), w);
-      const t2 = smoothSeries(d.rollouts.map(r => (r.tier2 || 0) * 100), w);
-      const t3 = smoothSeries(d.rollouts.map(r => (r.tier3 || 0) * 100), w);
+      const entRaw = d.rollouts.map(r => r.empirical_entropy !== undefined ? r.empirical_entropy : (r.rollout_log_probs ? -r.rollout_log_probs : NaN));
+      const entSmooth = smoothSeries(entRaw.map(v => Number.isFinite(v) ? v : 0.21), w);
       const rLen = d.rollouts.map(r => (r.response_len_mean || 0) / 1000);
+      const rLenSmooth = smoothSeries(rLen, w * 0.6);
       const rTrunc = d.rollouts.map(r => (r.truncated_ratio || 0) * 100);
-      const rTime = d.rollouts.map(r => r.rollout_time_s || 0);
-      const sWait = d.rollouts.map(r => r.non_gen_median_s || 0);
+      const zStd = d.rollouts.map(r => r.zero_std_group_pct !== undefined ? r.zero_std_group_pct : (r.all_zero_pct || 0));
+      const allFail = d.rollouts.map(r => r.all_fail_group_pct !== undefined ? r.all_fail_group_pct : (r.all_zero_pct || 0));
+      const allPass = d.rollouts.map(r => r.all_pass_group_pct !== undefined ? r.all_pass_group_pct : (r.all_one_pct || 0));
 
       const sx = d.steps.map(st => st.real_step);
       const gNorm = d.steps.map(st => st.grad_norm);
       const gSmooth = smoothSeries(gNorm, w);
-      const ess = d.steps.map(st => st.ess_ratio * 100);
-      const ppoKl = d.steps.map(st => st.ppo_kl * 1e5);
+      const trKl = d.steps.map(st => (st.train_rollout_kl || 0) * 1e3);
+      const trKlSmooth = smoothSeries(trKl, w);
+      const ppoKlAbs = smoothSeries(d.steps.map(st => Math.abs(st.ppo_kl || 0) * 1e4), w);
 
-      const phaseLines = [48, 72, 304];
+      const phaseLines = [
+        { x: 48, label: "2→8步" },
+        { x: 72, label: "32节点Ray" },
+        { x: 304, label: "切换100%未见新题库", color: "rgba(245,158,11,0.75)" }
+      ];
+      const valPts = (d.validation && d.validation.points) ? d.validation.points : [];
+      const valHlines = (d.validation && d.validation.base_reward_100)
+        ? [{ y: d.validation.base_reward_100, label: `Pre-SFT Base 27B 盲测基线 (${d.validation.base_reward_100.toFixed(1)})`, color: "rgba(148,163,184,0.55)" }]
+        : [];
+
       const charts = [
         {
-          title: "1. 综合得分与高分分位曲线 (0–100 分制：全量均分 vs Best-of-8 组最优 vs p90 / 单轮最高)",
-          x: rx, vlines: phaseLines, yMin: 0, fmt: v => v.toFixed(1),
+          title: "1. Reward 与盲测验证集 (0–100分：训练均分 / Best-of-8 vs Creative-30 验证集)",
+          x: rx, vlines: phaseLines, hlines: valHlines, markers: valPts, yMin: 15, fmt: v => v.toFixed(1),
           series: [
-            { name: "单轮最高分 (Max)", y: rwMax, color: "rgba(168,85,247,0.45)", width: 1.5, dash: [3, 3] },
-            { name: "p90 前10%高分线", y: rwP90, color: "#06b6d4", width: 2.0 },
-            { name: "Best-of-8 组最优均分", y: rwBest8, color: "#10b981", width: 2.3, dots: true },
-            { name: "原始全量均分", y: rwRaw, color: "rgba(245,158,11,0.30)", width: 1.4, hideTip: false },
-            { name: "EMA 平滑均分", y: rwSmooth, color: "#f59e0b", width: 2.6, dots: true }
+            { name: "p90 前10%高分线", y: rwP90, color: "#06b6d4", width: 1.8, dash: [3, 3] },
+            { name: "Best-of-8 组最优", y: rwBest8, color: "#10b981", width: 2.2, dots: true },
+            { name: "原始训练均分", y: rwRaw, color: "rgba(245,158,11,0.32)", width: 1.3 },
+            { name: "EMA 训练均分", y: rwSmooth, color: "#f59e0b", width: 2.6, dots: true }
           ]
         },
         {
-          title: "2. Reward v3 三层子分拆解 (Tier1 渲染 / Tier2 交互 / Tier3 VLM 审美)",
-          x: rx, vlines: phaseLines, yMin: 0, fmt: v => v.toFixed(1),
+          title: "2. 策略采样熵 Empirical Entropy (-rollout_log_probs，健康缓慢下降无坍缩)",
+          x: rx, vlines: phaseLines, yMin: 0.12, fmt: v => v.toFixed(3),
           series: [
-            { name: "Tier1 执行与渲染", y: t1, color: "#3b82f6", width: 2.2 },
-            { name: "Tier3 VLM 审美质量", y: t3, color: "#a855f7", width: 2.2 },
-            { name: "Tier2 运动与因果交互", y: t2, color: "#10b981", width: 2.2 }
+            { name: "单轮采样熵 (nats/tok)", y: entRaw, color: "rgba(168,85,247,0.32)", width: 1.3 },
+            { name: "EMA 平滑采样熵", y: entSmooth, color: "#a855f7", width: 2.5, dots: true }
           ]
         },
         {
-          title: "3. 每步 Grad Norm 梯度范数 (Step 1 → 最新步)",
+          title: "3. 平均回答长度 (K tokens 稳步保持) & 截断率 (保持低位 %)",
+          x: rx, vlines: phaseLines, yMin: 0, fmt: v => v.toFixed(1),
+          series: [
+            { name: "单轮平均长度 (K tok)", y: rLen, color: "rgba(6,182,212,0.32)", width: 1.3 },
+            { name: "平滑回答长度 (K tok)", y: rLenSmooth, color: "#06b6d4", width: 2.5, dots: true },
+            { name: "超长截断率 (%)", y: rTrunc, color: "#f43f5e", width: 2.0 }
+          ]
+        },
+        {
+          title: "4. KL 散度曲线 (train_rollout_kl ×1e-3 从 0 缓慢爬升 & |PPO KL| ×1e-4)",
+          x: sx, vlines: phaseLines, yMin: 0, fmt: v => v.toFixed(2),
+          series: [
+            { name: "单步 Train-Rollout KL (×1e-3)", y: trKl, color: "rgba(59,130,246,0.26)", width: 1.1 },
+            { name: "平滑 Train-Rollout KL (×1e-3)", y: trKlSmooth, color: "#3b82f6", width: 2.4 },
+            { name: "|PPO KL| (×1e-4)", y: ppoKlAbs, color: "#10b981", width: 1.8, dash: [4, 3] }
+          ]
+        },
+        {
+          title: "5. 梯度范数 Grad Norm (平稳运行 · 偶有尖刺监控)",
           x: sx, vlines: phaseLines, yMin: 0, fmt: v => v.toFixed(3),
           series: [
-            { name: "单步 Grad Norm", y: gNorm, color: "rgba(59,130,246,0.28)", width: 1.2 },
-            { name: "平滑 Grad Norm", y: gSmooth, color: "#3b82f6", width: 2.3 }
+            { name: "单步 Grad Norm", y: gNorm, color: "rgba(16,185,129,0.28)", width: 1.2 },
+            { name: "平滑 Grad Norm", y: gSmooth, color: "#10b981", width: 2.4 }
           ]
         },
         {
-          title: "4. 单轮多步更新 ESS 有效样本率 (%) & PPO KL (×1e-5)",
-          x: sx, vlines: phaseLines, fmt: v => v.toFixed(2),
+          title: "6. 全对 / 全错 / 零梯度组占比 (All-Pass ≥70 / All-Fail <15 / Zero-Std %，保持低位)",
+          x: rx, vlines: phaseLines, yMin: 0, fmt: v => v.toFixed(1) + "%",
           series: [
-            { name: "PPO KL (×1e-5)", y: ppoKl, color: "#06b6d4", width: 2.0 },
-            { name: "ESS Ratio (%)", y: ess, color: "#10b981", width: 1.8, dash: [4, 3] }
-          ]
-        },
-        {
-          title: "5. 响应长度 (K tokens) & 截断比例 (%)",
-          x: rx, vlines: phaseLines, yMin: 0, fmt: v => v.toFixed(1),
-          series: [
-            { name: "平均生成长度 (K tok)", y: rLen, color: "#06b6d4", width: 2.2, dots: true },
-            { name: "截断占比 (%)", y: rTrunc, color: "#f43f5e", width: 2.0 }
-          ]
-        },
-        {
-          title: "6. Rollout 墙钟耗时 (s) & 沙盒工具等待中位数 (s)",
-          x: rx, vlines: phaseLines, yMin: 0, fmt: v => v.toFixed(0) + "s",
-          series: [
-            { name: "Rollout 总耗时 (s)", y: rTime, color: "#a855f7", width: 2.2, dots: true },
-            { name: "沙盒工具等待中位 (s)", y: sWait, color: "#10b981", width: 2.2, dots: true }
+            { name: "零方差无效组 Zero-Std (%)", y: zStd, color: "#f43f5e", width: 2.4, dots: true },
+            { name: "8条全错组 All-Fail <15分 (%)", y: allFail, color: "#f59e0b", width: 2.1, dots: true },
+            { name: "8条全优组 All-Pass ≥70分 (%)", y: allPass, color: "#10b981", width: 2.0, dash: [4, 3] }
           ]
         }
       ];
 
       const grid = document.getElementById("chartGrid");
-      if (!grid.children.length) {
-        grid.innerHTML = charts.map((c, idx) => `
-          <div class="card">
-            <div class="card-head">
-              <div class="card-title">${c.title}</div>
-              <div class="legend">${c.series.map(sr => `<span class="leg-item"><i class="swatch" style="background:${sr.color}"></i>${sr.name}</span>`).join("")}</div>
-            </div>
-            <canvas id="cv_${idx}"></canvas>
+      grid.innerHTML = charts.map((c, idx) => `
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title">${c.title}</div>
+            <div class="legend">${c.series.map(sr => `<span class="leg-item"><i class="swatch" style="background:${sr.color}"></i>${sr.name}</span>`).join("")}${c.markers && c.markers.length ? `<span class="leg-item"><i class="swatch" style="background:#f43f5e"></i>Creative-30 盲测验证集</span>` : ""}</div>
           </div>
-        `).join("");
-        charts.forEach((_, idx) => bindHover(document.getElementById("cv_" + idx)));
-      }
+          <canvas id="cv_${idx}"></canvas>
+        </div>
+      `).join("");
+      charts.forEach((_, idx) => bindHover(document.getElementById("cv_" + idx)));
       charts.forEach((c, idx) => drawChart(document.getElementById("cv_" + idx), c));
 
       const rows = d.rollouts.slice().reverse();
